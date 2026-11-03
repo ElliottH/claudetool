@@ -63,7 +63,7 @@ ones like `dump -o <path>` keep working. Handler names cannot begin with `-`.
 | `go-named-func` | PostToolUse | `Write\|Edit` | Advisory (non-blocking): flags named anonymous functions (`name := func(...) {...}`); skips `_test.go` |
 | `go-cmp-or` | PostToolUse | `Write\|Edit` | Advisory (non-blocking): flags hand-rolled first-non-empty-string selectors (a value returned under an `x != ""` guard with a `return ""` fallback); points at `cmp.Or` |
 | `valuable-comments` | PostToolUse | `Write\|Edit` | **Async** ([see below](#async-review-hooks)): dispatches changed Go, JS/TS, Python, shell, and SQL code to a headless `claude` reviewer in the background; wakes the agent only when a comment restates the code, the name, or something that belongs in a validator |
-| `change-detector-tests` | PostToolUse | `Write\|Edit` | **Async** ([see below](#async-review-hooks)): reviews changed `_test.go` files and pushes back on change-detector tests (coupled to the implementation, not behaviour); leaves legitimate ones alone (codegen golden files, parsing/round-trip, characterization, security tripwires) |
+| `change-detector-tests` | PostToolUse | `Write\|Edit` | **Async** ([see below](#async-review-hooks)): reviews changed Go (`_test.go`) and Jest (`.test.ts(x)`, `.spec.ts(x)`) test files and pushes back on change-detector tests (coupled to the implementation, not behaviour); leaves legitimate ones alone (codegen golden files, parsing/round-trip, characterization, security tripwires) |
 | `rpc-wrapper` | PostToolUse | `Write\|Edit` | **Async** ([see below](#async-review-hooks)): flags functions that are pointless thin wrappers around a single generated-client RPC call (`Request{…}.Send(ctx).DecodeResponse()` + trivial error-wrap + return a field); leaves wrappers that transform, orchestrate, or back an interface alone; skips `_test.go` |
 | `ci-watch` | PostToolUse | `Bash` | **Async** ([see below](#ci-watch)): after a `git push` / `gh pr create` / `gh pr ready`, watches the PR's CI checks in the background for up to 30 min and wakes the agent only if a check fails |
 | `auto-approve-readonly` | PreToolUse | `Bash` | Auto-approves a command when *every* segment is read-only: cd/ls/cat/grep/find/jq, `awk`/`sed` (guarded — no write/exec/`-i`), git read subcommands, `gh` read subcommands + GET-only `gh api`, `bq` metadata `show`/`ls`/`head`, `docker` read subcommands, read-only data-shell verbs. Quote-aware (pipes inside a `jq`/`awk` program don't fool it); a standalone `VAR=value` assignment is treated as inert. See [below](#permission-prompt-reduction) |
@@ -145,8 +145,8 @@ Three such checks ship today:
   (`.py`/`.pyi`), shell (`.sh`/`.bash`/`.zsh`), and SQL — docstrings and JSDoc
   blocks included. Extension-less shell scripts are missed, since the gate
   matches on the file path.
-- `change-detector-tests` reviews changed `_test.go` files and pushes back on
-  change-detector tests — ones coupled to the implementation rather than
+- `change-detector-tests` reviews changed Go and Jest test files and pushes
+  back on change-detector tests — ones coupled to the implementation rather than
   observable behaviour, which break on any refactor and catch no real bug. It
   deliberately leaves the legitimate cases alone (codegen golden files,
   message/wire-format round-trips, characterization tests, security/config

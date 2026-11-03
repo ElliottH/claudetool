@@ -8,17 +8,10 @@ import (
 func newDetectorReview(t *testing.T, verdict string) (asyncReview, *bool) {
 	t.Helper()
 	called := new(bool)
-	a := asyncReview{
-		name:         "change-detector-tests",
-		fileSuffixes: []string{"_test.go"},
-		tier:         MediumBalanced,
-		precheck:     looksLikeTestLogic,
-		rubric:       changeDetectorRubric,
-		summary:      "Async test review flagged a possible change-detector test:",
-		review: func(prompt, model string) (string, error) {
-			*called = true
-			return verdict, nil
-		},
+	a := changeDetectorReview
+	a.review = func(prompt, model string) (string, error) {
+		*called = true
+		return verdict, nil
 	}
 	return a, called
 }
@@ -30,16 +23,20 @@ func TestChangeDetectorRegistered(t *testing.T) {
 }
 
 func TestChangeDetectorOnlyTestFiles(t *testing.T) {
-	a, called := newDetectorReview(t, "REVISE\n- mirrors impl")
-	out, err := invoke(t, a, "Edit", EditInput{
-		FilePath:  "/src/x.go", // not a _test.go file
-		NewString: "want := compute(); if got != want { t.Errorf(\"\") }",
-	})
-	if out != nil || err != nil {
-		t.Fatalf("want nil/nil for non-test file, got out=%+v err=%v", out, err)
-	}
-	if *called {
-		t.Error("reviewer should not run on non-_test.go files")
+	for _, path := range []string{"/src/x.go", "/src/x.ts"} {
+		t.Run(path, func(t *testing.T) {
+			a, called := newDetectorReview(t, "REVISE\n- mirrors impl")
+			out, err := invoke(t, a, "Edit", EditInput{
+				FilePath:  path, // not a test file
+				NewString: "want := compute(); if got != want { t.Errorf(\"\") }; expect(got).toEqual(want)",
+			})
+			if out != nil || err != nil {
+				t.Fatalf("want nil/nil for non-test file, got out=%+v err=%v", out, err)
+			}
+			if *called {
+				t.Error("reviewer should not run on non-test files")
+			}
+		})
 	}
 }
 
@@ -58,16 +55,21 @@ func TestChangeDetectorPrecheckSkipsNonTestLogic(t *testing.T) {
 }
 
 func TestChangeDetectorPass(t *testing.T) {
-	a, called := newDetectorReview(t, "PASS")
-	out, err := invoke(t, a, "Edit", EditInput{
-		FilePath:  "/src/x_test.go",
-		NewString: "func TestRoundTrip(t *testing.T) { want := \"x\"; if got := parse(enc(want)); got != want { t.Errorf(\"\") } }",
-	})
-	if !*called {
-		t.Fatal("reviewer should run on test-logic changes")
+	cases := map[string]string{
+		"/src/x_test.go":     "func TestRoundTrip(t *testing.T) { want := \"x\"; if got := parse(enc(want)); got != want { t.Errorf(\"\") } }",
+		"/src/Form.test.tsx": "it('shows the total', () => { render(<Form />); expect(screen.getByText('£5.00')).toBeInTheDocument() })",
 	}
-	if out != nil || err != nil {
-		t.Fatalf("want nil/nil on PASS, got out=%+v err=%v", out, err)
+	for path, text := range cases {
+		t.Run(path, func(t *testing.T) {
+			a, called := newDetectorReview(t, "PASS")
+			out, err := invoke(t, a, "Edit", EditInput{FilePath: path, NewString: text})
+			if !*called {
+				t.Fatal("reviewer should run on test-logic changes")
+			}
+			if out != nil || err != nil {
+				t.Fatalf("want nil/nil on PASS, got out=%+v err=%v", out, err)
+			}
+		})
 	}
 }
 

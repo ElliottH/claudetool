@@ -88,9 +88,8 @@ func something() error { return nil }
 		Content:  "ignored",
 	})
 
-	code, stderr := runHandler(t, "go-swallowed-error", input)
-	if code != 0 {
-		t.Errorf("exit code = %d, want 0 (commented swallow is OK); stderr: %s", code, stderr)
+	if out := runHandlerOutput(t, "go-swallowed-error", input); out != nil && out.Decision == "block" {
+		t.Errorf("decision = block, want allow (commented swallow is OK); reason: %s", out.Reason)
 	}
 }
 
@@ -118,6 +117,13 @@ func doStuff(ctx context.Context) error {
 	return nil
 }
 
+func doStuffInline(ctx context.Context) error {
+	if err := something(); err != nil {
+		return Augment(err, "something failed", slog.Params(ctx))
+	}
+	return nil
+}
+
 func Augment(err error, msg string, args ...any) error { return err }
 func something() error                                  { return nil }
 `)
@@ -128,9 +134,8 @@ func something() error                                  { return nil }
 		Content:  "ignored",
 	})
 
-	code, stderr := runHandler(t, "go-swallowed-error", input)
-	if code != 0 {
-		t.Errorf("exit code = %d, want 0 (error is propagated, not swallowed); stderr: %s", code, stderr)
+	if out := runHandlerOutput(t, "go-swallowed-error", input); out != nil && out.Decision == "block" {
+		t.Errorf("decision = block, want allow (error is propagated, not swallowed); reason: %s", out.Reason)
 	}
 }
 
@@ -168,9 +173,8 @@ func something() error                                  { return nil }
 		Content:  "ignored",
 	})
 
-	code, stderr := runHandler(t, "go-swallowed-error", input)
-	if code != 0 {
-		t.Errorf("exit code = %d, want 0 (error is propagated, not swallowed); stderr: %s", code, stderr)
+	if out := runHandlerOutput(t, "go-swallowed-error", input); out != nil && out.Decision == "block" {
+		t.Errorf("decision = block, want allow (error is propagated, not swallowed); reason: %s", out.Reason)
 	}
 }
 
@@ -208,9 +212,8 @@ func something() error { return nil }
 		Content:  "ignored",
 	})
 
-	code, stderr := runHandler(t, "go-swallowed-error", input)
-	if code != 0 {
-		t.Errorf("exit code = %d, want 0 (error is wrapped and returned); stderr: %s", code, stderr)
+	if out := runHandlerOutput(t, "go-swallowed-error", input); out != nil && out.Decision == "block" {
+		t.Errorf("decision = block, want allow (error is wrapped and returned); reason: %s", out.Reason)
 	}
 }
 
@@ -248,9 +251,8 @@ func something() error                                 { return nil }
 		Content:  "ignored",
 	})
 
-	code, stderr := runHandler(t, "go-swallowed-error", input)
-	if code != 0 {
-		t.Errorf("exit code = %d, want 0 (error is propagated via struct literal); stderr: %s", code, stderr)
+	if out := runHandlerOutput(t, "go-swallowed-error", input); out != nil && out.Decision == "block" {
+		t.Errorf("decision = block, want allow (error is propagated via struct literal); reason: %s", out.Reason)
 	}
 }
 
@@ -283,8 +285,7 @@ func something() error { return nil }
 		Content:  "ignored",
 	})
 
-	code, stderr := runHandler(t, "go-swallowed-error", input)
-	if code != 0 {
-		t.Errorf("exit code = %d, want 0 (clean file); stderr: %s", code, stderr)
+	if out := runHandlerOutput(t, "go-swallowed-error", input); out != nil && out.Decision == "block" {
+		t.Errorf("decision = block, want allow (clean file); reason: %s", out.Reason)
 	}
 }

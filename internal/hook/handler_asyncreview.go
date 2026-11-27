@@ -247,7 +247,7 @@ func parseVerdict(out string) (verdict, feedback string) {
 }
 
 // Subject-agnostic so each check can scope it through its own rubric.
-const reviewerSystemPrompt = `You are a code reviewer. You are given a rubric and a snippet of newly written or edited code. Judge the snippet ONLY against the rubric — ignore anything the rubric does not ask about. Follow the output protocol exactly: no preamble, no markdown fences, nothing else.`
+const reviewerSystemPrompt = `You are a code reviewer. You are given a rubric and a snippet of newly written or edited code. Judge the snippet ONLY against the rubric — ignore anything the rubric does not ask about. Follow the output protocol exactly: no preamble, no markdown fences, nothing else. Where the project's CLAUDE.md gives guidance on the same subject as the rubric, apply it too, and follow it where it is stricter.`
 
 // buildReviewPrompt assembles the prompt piped to `claude -p` on stdin.
 func buildReviewPrompt(rubric, filePath, text string) string {

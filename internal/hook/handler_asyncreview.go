@@ -149,7 +149,7 @@ func (a asyncReview) handler() Handler {
 
 		logAsync(a.name, "DISPATCH", filePath)
 
-		out, err := review(buildReviewPrompt(a.rubric, filePath, text), tier.model())
+		out, err := review(reviewPrompt(in, a.rubric, filePath, text), tier.model())
 		if err != nil {
 			// Reviewer unavailable (claude not on PATH, not logged in, timeout,
 			// etc.). We still never wake the agent on an infrastructure failure,
@@ -249,24 +249,138 @@ func parseVerdict(out string) (verdict, feedback string) {
 // Subject-agnostic so each check can scope it through its own rubric.
 const reviewerSystemPrompt = `You are a code reviewer. You are given a rubric and a snippet of newly written or edited code. Judge the snippet ONLY against the rubric — ignore anything the rubric does not ask about. Follow the output protocol exactly: no preamble, no markdown fences, nothing else.`
 
-// buildReviewPrompt assembles the prompt piped to `claude -p` on stdin.
-func buildReviewPrompt(rubric, filePath, text string) string {
-	return fmt.Sprintf(`%s
-
-OUTPUT PROTOCOL
+const reviewOutputProtocol = `OUTPUT PROTOCOL
 If the changed code below is fine by the rubric above, respond with exactly:
 PASS
 
 Otherwise respond with:
 REVISE
 - <one short bullet per issue: what is wrong -> what to do>
-(nothing after the list)
+(nothing after the list)`
+
+// commentMarkers start a comment line in the languages the async reviews cover:
+// Go, JavaScript, TypeScript, Python, shell and SQL.
+var commentMarkers = []string{"//", "/*", "#", "--", `"""`, "'''"}
+
+// editContextLines is how many lines either side of an edit the reviewer sees:
+// enough to tell whether a comment restates the code next to it.
+const editContextLines = 3
+
+// reviewPrompt assembles the prompt piped to `claude -p` on stdin.
+func reviewPrompt(in *Input, rubric, filePath, text string) string {
+	if in.ToolName == "Edit" {
+		var e EditInput
+		if err := json.Unmarshal(in.ToolInput, &e); err == nil {
+			// new_string can be a fragment of a comment, so show the edit in place.
+			if excerpt, ok := editExcerpt(e); ok {
+				return buildEditReviewPrompt(rubric, filePath, excerpt)
+			}
+		}
+	}
+	return buildReviewPrompt(rubric, filePath, text)
+}
+
+func buildReviewPrompt(rubric, filePath, text string) string {
+	return fmt.Sprintf(`%s
+
+%s
 
 FILE: %s
 --- BEGIN CHANGED CODE ---
 %s
 --- END CHANGED CODE ---
-`, rubric, filePath, text)
+`, rubric, reviewOutputProtocol, filePath, text)
+}
+
+func buildEditReviewPrompt(rubric, filePath, excerpt string) string {
+	return fmt.Sprintf(`%s
+
+%s
+
+SCOPE
+Below is the edited part of the file as it is now, with the lines around it.
+Lines starting with "+" were added or changed by this edit; lines starting with
+a space were already there. Judge only what the edit touched: a comment, block
+or function counts as touched if any of its lines starts with "+". Judge a
+touched one as a whole, unchanged lines included. Don't flag anything with no
+"+" lines; it is there for context.
+
+FILE: %s
+--- BEGIN EDITED CODE ---
+%s--- END EDITED CODE ---
+`, rubric, reviewOutputProtocol, filePath, excerpt)
+}
+
+// editExcerpt renders the file lines around an Edit, prefixing those it added or
+// changed with "+". It reports false if the file no longer contains the edit's
+// new text, as when a later edit lands before the review runs.
+func editExcerpt(e EditInput) (string, bool) {
+	if e.NewString == "" {
+		return "", false
+	}
+	data, err := os.ReadFile(e.FilePath)
+	if err != nil {
+		return "", false
+	}
+	content := string(data)
+	offset := strings.Index(content, e.NewString)
+	if offset < 0 {
+		return "", false
+	}
+
+	lines := strings.Split(content, "\n")
+	first := strings.Count(content[:offset], "\n")
+	newLines := strings.Split(strings.TrimSuffix(e.NewString, "\n"), "\n")
+	end := first + len(newLines)
+
+	// A line counts as changed unless old_string had the same line: an agent
+	// often repeats surrounding lines in old_string and new_string to make the
+	// match unique.
+	oldLines := map[string]int{}
+	for _, line := range strings.Split(e.OldString, "\n") {
+		oldLines[line]++
+	}
+	changed := map[int]bool{}
+	for i, line := range newLines {
+		if oldLines[line] > 0 {
+			oldLines[line]--
+			continue
+		}
+		changed[first+i] = true
+	}
+
+	for first > 0 && isCommentLine(lines[first]) && isCommentLine(lines[first-1]) {
+		first--
+	}
+	for end < len(lines) && isCommentLine(lines[end-1]) && isCommentLine(lines[end]) {
+		end++
+	}
+	first = max(0, first-editContextLines)
+	end = min(len(lines), end+editContextLines)
+
+	var b strings.Builder
+	for i := first; i < end; i++ {
+		marker := " "
+		if changed[i] {
+			marker = "+"
+		}
+		fmt.Fprintf(&b, "%s %s\n", marker, lines[i])
+	}
+	return b.String(), true
+}
+
+// isCommentLine reports whether line is part of a comment.
+func isCommentLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "*" || strings.HasPrefix(trimmed, "* ") || strings.HasPrefix(trimmed, "*/") {
+		return true
+	}
+	for _, marker := range commentMarkers {
+		if strings.HasPrefix(trimmed, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // runClaudeReview dispatches the prompt to a headless `claude` instance.

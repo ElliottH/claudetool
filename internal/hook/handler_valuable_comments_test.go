@@ -2,6 +2,8 @@ package hook
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -189,6 +191,41 @@ func TestValuableCommentsPromptCarriesRubricAndCode(t *testing.T) {
 	}
 	if !strings.Contains(rec.prompt, "/src/x.go") {
 		t.Error("prompt should name the file")
+	}
+}
+
+func TestValuableCommentsEditPromptShowsWholeComment(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "import.go")
+	if err := os.WriteFile(path, []byte(`package importer
+
+func check(items []string) error {
+	// Items arrive unvalidated from the CSV import, so check each one.
+	// We check each item one at a time using the isValid function.
+	// If an item is invalid we return an error.
+	// The error names the item so the caller can report it.
+	// Valid items are left as they are.
+	// Checking stops at the first invalid item.
+	for _, item := range items {
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	a, rec := newReview(t, "PASS")
+	_, _ = invoke(t, a, "Edit", EditInput{
+		FilePath:  path,
+		OldString: "\t// Loop over each item in the list.\n\t// We check each item one at a time using the isValid function.",
+		NewString: "\t// Items arrive unvalidated from the CSV import, so check each one.\n\t// We check each item one at a time using the isValid function.",
+	})
+
+	for _, want := range []string{
+		"+ \t// Items arrive unvalidated",
+		"  \t// We check each item",
+		"  \t// Checking stops at the first invalid item.",
+		"  \tfor _, item := range items {",
+	} {
+		if !strings.Contains(rec.prompt, want) {
+			t.Errorf("prompt should contain %q; got:\n%s", want, rec.prompt)
+		}
 	}
 }
 

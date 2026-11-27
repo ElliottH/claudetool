@@ -35,10 +35,9 @@ var valuableCommentSuffixes = []string{
 func containsComment(text string) bool {
 	// `--` is line-leading only; `cmd --flag` would otherwise fire on most
 	// shell edits.
-	leading := []string{"//", "/*", "#", "--", `"""`, "'''"}
 	for _, line := range strings.Split(text, "\n") {
 		trimmed := strings.TrimSpace(line)
-		for _, marker := range leading {
+		for _, marker := range commentMarkers {
 			if strings.HasPrefix(trimmed, marker) {
 				return true
 			}

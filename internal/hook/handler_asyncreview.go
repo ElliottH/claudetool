@@ -281,8 +281,6 @@ FILE: %s
 //     intermittent failure that let unreviewed code through. We do NOT use
 //     `--bare`: it forces auth to ANTHROPIC_API_KEY only, never reading the
 //     OAuth/keychain credentials the reviewer relies on.
-//   - `--safe-mode` skips the host repo's CLAUDE.md and memory but, unlike
-//     `--bare`, keeps OAuth.
 //   - `--tools ""` keeps the reviewer to pure text analysis and drops the tool
 //     definitions from the prompt; it never needs to touch the filesystem.
 //   - `--no-session-persistence` stops each review writing a transcript into
@@ -296,7 +294,7 @@ func runClaudeReview(prompt, model string) (string, error) {
 		"--model", model,
 		"--settings", "{}",
 		"--strict-mcp-config",
-		"--safe-mode",
+		// No --safe-mode: the host repo's CLAUDE.md can be stricter than the rubric.
 		"--tools", "",
 		"--no-session-persistence",
 		"--append-system-prompt", reviewerSystemPrompt,
